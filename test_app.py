@@ -175,6 +175,29 @@ class StreamlitTest(unittest.TestCase):
         self.assertEqual(metric(app, "Contribution profit"), "₹35.00")
         self.assertFalse(app.exception)
 
+    def test_visual_controls_and_optional_fields(self):
+        app = run_upload(self.new_app(), csv_bytes())
+        self.assertGreaterEqual(len(app.get("plotly_chart")), 10)
+        app.selectbox(key="orders_view_cross_metric").set_value("Order volume")
+        app.segmented_control(key="orders_view_trend_interval").set_value("Weekly")
+        app.segmented_control(key="orders_view_sensitivity_metric").set_value("Contribution margin").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(metric(app, "Contribution profit"), "₹35.00")
+
+        app.multiselect(key="orders_view_City").set_value(["North"]).run()
+        app.button(key="orders_view_clear_filters").click().run()
+        self.assertEqual(metric(app, "Contribution profit"), "₹35.00")
+        self.assertEqual(app.multiselect(key="orders_view_City").value, [])
+
+        columns = ("Units", "Gross_Sales_INR", "Net_Sales_INR", "Unit_Cost_INR",
+                   "Delivery_Cost_INR", "Return_Handling_Cost_INR", "Returned")
+        row = tuple(dict(zip(HEADERS, ROWS[1]))[name] for name in columns)
+        run_upload(app, csv_bytes((row,), columns))
+        app.segmented_control(key="orders_view_sensitivity_metric").set_value("Contribution margin").run()
+        self.assertEqual(metric(app, "Contribution profit"), "₹-155.00")
+        self.assertEqual(metric(app, "Contribution margin"), "—")
+        self.assertFalse(app.exception)
+
 
 if __name__ == "__main__":
     unittest.main()

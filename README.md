@@ -14,6 +14,15 @@ python3.12 -m venv .venv
 
 On Windows, create the environment with `py -3.12 -m venv .venv` and use `.venv\Scripts\python.exe` for the remaining commands. Open the local URL printed by Streamlit and upload a compatible CSV from the sidebar.
 
+## Explore the dashboard
+
+- **Management overview** shows revenue and contribution over time, losses on kept and returned orders, and the contribution waterfall. Set the trend to daily, weekly, or monthly.
+- **Segment explorer** compares revenue and margin, ranks losses with a cumulative share, and shows the underlying segment table. Cross two dimensions in the heatmap to compare margin, contribution, returns, or order volume.
+- **Returns & delivery** shows return reasons, return rates by delivery performance, the spread of promised and actual delivery times, and the customer rating distribution when the upload supports them.
+- **Scenarios & targets** keeps the historical and scenario ledger side by side. The heatmap shows how discount recovery and return prevention interact at the selected delivery savings. The target solver still uses the intervention limits you enter.
+
+Sidebar filters apply to every view. Hover over charts for counts and exact values.
+
 ## CSV format and privacy
 
 Use a comma-delimited UTF-8 file with one order per row and amounts in INR. The filename can vary. Uploads are limited to 25 MB.

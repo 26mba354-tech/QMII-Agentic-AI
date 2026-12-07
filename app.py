@@ -10,10 +10,11 @@ from analysis import (
     DIMENSIONS, REQUIRED, Interventions, InvalidOrders, ScenarioModel,
     filter_orders, read_orders, seek_goal, segment_results,
 )
+from visuals import (
+    BLUE, RED, TEAL, cross_segments, delivery_distribution, loss_pareto, loss_sources,
+    plot, portfolio, ratings_distribution, return_reasons, sensitivity, service_comparison, trend,
+)
 
-TEAL = "#0D756D"
-RED = "#BA4B45"
-BLUE = "#406A91"
 LEVER_NAMES = ("Discount recovery", "Returns prevented", "Delivery cost savings")
 DEFAULT_CAPS = (15, 25, 15)
 UPLOAD_KEY = "orders_upload"
@@ -24,20 +25,27 @@ st.set_page_config(page_title="Profitability Review", layout="wide")
 st.markdown(
     """
     <style>
-    .block-container {max-width: 1320px; padding-top: 2.4rem}
-    .review-hero {padding: 1.65rem 2rem; border-radius: 1rem;
-        background: linear-gradient(105deg, #123B37, #195752); color: white; margin-bottom: 1.25rem}
-    .review-hero h1 {color: white; font-size: clamp(1.8rem, 4vw, 2.85rem); padding: 0; margin: 0}
-    .review-hero p {color: #E0F1ED; margin: .38rem 0 0; font-size: 1rem}
-    [data-testid="stMetric"] {background: white; border: 1px solid #DCE9E4;
-        border-radius: .7rem; padding: .75rem .85rem}
-    [data-testid="stMetricValue"] {font-size: 1.45rem}
-    .insight {border-left: 3px solid #228478; padding: .25rem .75rem; margin-bottom: .65rem}
-    .insight p {margin: .2rem 0 0}
+    .block-container {max-width: 1460px; padding-top: 2.15rem; padding-bottom: 3rem}
+    .review-hero {padding: 1.3rem 1.55rem; border-radius: .95rem;
+        background: linear-gradient(112deg, #123C36, #176358); color: white}
+    .review-hero h1 {color: white; font-size: clamp(1.8rem, 4vw, 2.5rem);
+        letter-spacing: -.045em; padding: 0; margin: 0}
+    .review-hero p {color: #E2F4EF; margin: .32rem 0 0; font-size: .95rem}
+    [data-testid="stMetric"] {background: #FFFFFF; border: 1px solid #DCE9E4;
+        border-radius: .78rem; padding: .7rem .8rem; min-width: 0}
+    [data-testid="stMetricLabel"] p {font-weight: 600; font-size: .82rem}
+    [data-testid="stMetricValue"] {font-size: clamp(1.1rem, 2.1vw, 1.6rem);
+        font-weight: 650; letter-spacing: -.035em}
+    [data-testid="stTabs"] [role="tablist"] {gap: .65rem; margin-top: .35rem}
+    [data-testid="stTabs"] [role="tab"] {padding-inline: .65rem}
+    [data-testid="stVerticalBlockBorderWrapper"], [data-testid="stVerticalBlockBorderWrapper"] > div {
+        border-radius: .8rem}
+    .insight {border-left: 3px solid #258675; padding: .35rem .8rem; margin-bottom: .6rem}
+    .insight p {margin: .2rem 0 0; font-size: .93rem; line-height: 1.5}
     </style>
     <div class="review-hero">
       <h1>Profitability Review</h1>
-      <p>Review order economics, investigate losses, and test improvements against a profit target.</p>
+      <p>See where orders lose money, investigate why, and test changes against a profit target.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -71,6 +79,11 @@ def clear_upload_analysis():
             del st.session_state[key]
 
 
+def clear_filters():
+    for name in (*DIMENSIONS, "use_date", "dates"):
+        st.session_state.pop(WIDGET_PREFIX + name, None)
+
+
 def upload():
     with st.sidebar:
         st.header("Order data")
@@ -80,6 +93,10 @@ def upload():
         st.caption("Use de-identified data. Do not upload confidential or personal data to this classroom app.")
     if file is None:
         st.info("Upload a CSV from the sidebar to begin. Any filename is accepted.")
+        columns = st.columns(3)
+        columns[0].markdown("**Management overview**\n\nSee how sales turn into profit and which losses matter most.")
+        columns[1].markdown("**Segments and operations**\n\nCompare markets, products, promotions, returns, and delivery.")
+        columns[2].markdown("**Scenarios and targets**\n\nTest changes and see which combinations can reach your target.")
         with st.expander("Required CSV fields"):
             st.code("\n".join(REQUIRED), language=None)
             st.write("Use one row per order. Net sales must be after discounts and before refunds.")
@@ -120,10 +137,12 @@ def filters(frame):
                     st.info("Select both a start and an end date.")
                     return None
                 date_range = period
+        if any(selections.values()) or date_range is not None:
+            st.button("Clear all filters", on_click=clear_filters, key=WIDGET_PREFIX + "clear_filters", width="stretch")
     return filter_orders(frame, selections, date_range)
 
 
-def metric_strip(result, frame):
+def metric_strip(result):
     cols = st.columns(5)
     cols[0].metric("Gross sales", compact_money(result.gross), help=money(result.gross))
     cols[1].metric("Revenue after refunds", compact_money(result.revenue), help=money(result.revenue))
@@ -131,6 +150,8 @@ def metric_strip(result, frame):
     cols[3].metric("Contribution margin", percent(result.margin), help="Contribution divided by revenue after refunds.")
     cols[4].metric("Return rate", percent(result.return_rate), help="Returned orders divided by all selected orders.")
 
+
+def service_metrics(frame):
     cols = st.columns(3)
     if "Customer_Rating" in frame:
         ratings = frame["Customer_Rating"].dropna()
@@ -144,14 +165,6 @@ def metric_strip(result, frame):
         duration = frame["Actual_Delivery_Hours"].dropna()
         cols[2].metric("Median delivery time", f"{duration.median():.1f} hrs" if len(duration) else "—",
                        help=f"Based on {len(duration):,} orders with a valid actual delivery time.")
-
-
-def plot(figure, height=360):
-    figure.update_layout(
-        height=height, margin=dict(l=10, r=16, t=18, b=10),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-    )
-    st.plotly_chart(figure, width="stretch", theme="streamlit", config={"displaylogo": False})
 
 
 def ledger_values(result):
@@ -256,6 +269,15 @@ def diagnostics(frame, segments):
         choice = st.selectbox("Group orders by", labels, key=WIDGET_PREFIX + "segment")
         dimension = next(name for name in segments if DIMENSIONS[name] == choice)
         table = segments[dimension]
+        scale, exposure = st.columns(2)
+        with scale.container(border=True):
+            st.markdown("#### Revenue and margin")
+            portfolio(table)
+        with exposure.container(border=True):
+            st.markdown("#### Concentration of losses")
+            loss_pareto(table)
+
+        st.markdown("#### Net contribution by segment")
         chart = table.head(12).iloc[::-1]
         figure = go.Figure(go.Bar(
             orientation="h", y=[escape(label) for label in chart.index], x=chart["profit"],
@@ -280,6 +302,7 @@ def diagnostics(frame, segments):
                 for column in display if column.endswith("(INR)") or column.endswith("(%)")
             },
         )
+        cross_segments(frame, list(segments), WIDGET_PREFIX, dimension)
 
     st.subheader("Discount depth and profitability")
     bands = pd.cut(
@@ -302,17 +325,25 @@ def diagnostics(frame, segments):
         plot(figure, height=300)
         st.caption("The comparison is descriptive. Promotion mix, costs, and order characteristics can vary by range.")
 
-    if "Order_Date" in frame and frame["Order_Date"].notna().any():
-        st.subheader("Revenue and profit over time")
-        daily = frame.groupby("Order_Date")[["Revenue", "Profit"]].sum().sort_index()
-        figure = go.Figure()
-        for name, color in (("Revenue", BLUE), ("Profit", TEAL)):
-            figure.add_scatter(x=daily.index, y=daily[name], name=name,
-                               mode="lines+markers", line={"color": color},
-                               hovertemplate="%{x|%d %b %Y}<br>₹%{y:,.2f}<extra>%{fullData.name}</extra>")
-        figure.update_layout(legend={"orientation": "h", "y": 1.12})
-        figure.update_yaxes(tickprefix="₹", title="INR")
-        plot(figure, height=320)
+
+def operations(frame):
+    st.subheader("Returns, delivery, and customer ratings")
+    service_metrics(frame)
+    left, right = st.columns(2)
+    with left.container(border=True):
+        st.markdown("#### Why orders were returned")
+        return_reasons(frame)
+    with right.container(border=True):
+        st.markdown("#### Return rate by delivery performance")
+        service_comparison(frame)
+
+    left, right = st.columns(2)
+    with left.container(border=True):
+        st.markdown("#### Actual and promised delivery times")
+        delivery_distribution(frame)
+    with right.container(border=True):
+        st.markdown("#### Customer rating distribution")
+        ratings_distribution(frame)
 
 
 def scenario_inputs():
@@ -453,17 +484,36 @@ def main():
 
     model = ScenarioModel.from_orders(frame)
     baseline = model.evaluate()
-    metric_strip(baseline, frame)
-    overview, explore, scenario = st.tabs(["Management overview", "Segment explorer", "Scenarios & targets"])
+    metric_strip(baseline)
+    overview, explore, service, scenario = st.tabs([
+        "Management overview", "Segment explorer", "Returns & delivery", "Scenarios & targets",
+    ])
     segments = {dimension: segment_results(frame, dimension) for dimension in DIMENSIONS if dimension in frame}
     with overview:
-        management_insights(frame, baseline, segments)
-        historical_ledger(baseline)
+        performance, priorities = st.columns([1.35, 1])
+        with performance.container(border=True):
+            st.subheader("Revenue and contribution over time")
+            trend(frame, WIDGET_PREFIX)
+        with priorities.container(border=True):
+            st.subheader("Where order losses sit")
+            loss_sources(frame)
+            st.caption("Positive and negative orders are shown separately for kept and returned orders.")
+        with st.container(border=True):
+            management_insights(frame, baseline, segments)
+        with st.container(border=True):
+            historical_ledger(baseline)
     with explore:
         diagnostics(frame, segments)
+    with service:
+        operations(frame)
     with scenario:
-        scenario_comparison(model, baseline, scenario_inputs())
-        goal_tools(model, baseline)
+        with st.container(border=True):
+            changes = scenario_inputs()
+            scenario_comparison(model, baseline, changes)
+        with st.container(border=True):
+            sensitivity(model, changes, WIDGET_PREFIX)
+        with st.container(border=True):
+            goal_tools(model, baseline)
 
 
 if __name__ == "__main__":
